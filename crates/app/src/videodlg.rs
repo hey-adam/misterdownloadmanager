@@ -570,7 +570,8 @@ impl VideoDialog {
         let part = self.part().ok()?;
         // Not the name the choice gave it (the page's title, with the part's words): the user's
         // (#1102).
-        let given = file_name(&self.video.as_ref()?.0.title, c);
+        let video = &self.video.as_ref()?.0;
+        let given = file_name_for_page(&video.title, c, self.page.trim(), video.like_count);
         let given = match &part {
             Some(p) => mdm_tools::part::named(&given, p),
             None => given,
@@ -667,7 +668,7 @@ impl VideoDialog {
         if let Some((v, choices)) = &self.video
             && let Some(c) = choices.get(self.chosen)
         {
-            self.name = file_name(&v.title, c);
+            self.name = file_name_for_page(&v.title, c, self.page.trim(), v.like_count);
             self.auto_name.clear();
             self.name_for_part();
         }
@@ -1796,6 +1797,37 @@ pub(crate) fn file_name(title: &str, c: &Choice) -> String {
     format!("{stem}.{}", c.ext)
 }
 
+/// The Download video file name, with a Douyin like-count prefix when yt-dlp supplied one.
+pub(crate) fn file_name_for_page(
+    title: &str,
+    c: &Choice,
+    page: &str,
+    like_count: Option<u64>,
+) -> String {
+    let base = file_name(title, c);
+    let is_douyin = url::Url::parse(page).ok().is_some_and(|url| {
+        url.host_str().is_some_and(|host| {
+            host.eq_ignore_ascii_case("douyin.com")
+                || host.to_ascii_lowercase().ends_with(".douyin.com")
+        })
+    });
+    let Some(likes) = like_count.filter(|_| is_douyin) else {
+        return base;
+    };
+    let prefix = format_like_count(likes);
+    format!("{prefix}_{base}")
+}
+
+/// Counts below 10,000 stay exact; larger counts are rounded to one decimal in ten-thousands.
+fn format_like_count(likes: u64) -> String {
+    if likes < 10_000 {
+        return likes.to_string();
+    }
+    let ten_thousands = (likes as f64 / 10_000.0 * 10.0).round() / 10.0;
+    let value = format!("{ten_thousands:.1}");
+    format!("{}万", value.strip_suffix(".0").unwrap_or(&value))
+}
+
 /// The Download video window's look-up of `page` with the browser's context: yt-dlp's, or, when
 /// yt-dlp read the page generically, the video the page declares its own (#1076,
 /// `mdm_tools::declared`, the page read as Options says MDM's own requests go), which the
@@ -2569,6 +2601,28 @@ mod tests {
     /// #622: a Dropbox page is titled with the file's name, extension and all; the video named
     /// by it got the choice's extension once more (`Episode 31.mp4.mp4`).
     #[test]
+    fn douyin_file_names_start_with_the_formatted_like_count() {
+        let mp4 = Choice { ext: "mp4".into(), ..Default::default() };
+        let page = "https://www.douyin.com/video/123";
+        for (likes, expected) in [
+            (568, "568_video.mp4"),
+            (9_999, "9999_video.mp4"),
+            (10_000, "1万_video.mp4"),
+            (12_580, "1.3万_video.mp4"),
+            (15_680, "1.6万_video.mp4"),
+            (325_000, "32.5万_video.mp4"),
+            (1_000_000, "100万_video.mp4"),
+        ] {
+            assert_eq!(file_name_for_page("video", &mp4, page, Some(likes)), expected);
+        }
+        assert_eq!(file_name_for_page("video", &mp4, page, None), "video.mp4");
+        assert_eq!(
+            file_name_for_page("video", &mp4, "https://www.youtube.com/watch?v=x", Some(12_580)),
+            "video.mp4"
+        );
+    }
+
+    #[test]
     fn a_page_titled_with_the_file_name_names_it_once() {
         let page = "https://www.dropbox.com/s/abc/Episode%2031.mp4?dl=0";
         let v = Video {
@@ -2581,6 +2635,7 @@ mod tests {
             direct: false,
             needs_js_runtime: false,
             page_titled: false,
+            like_count: None,
         };
         let mp4 = Choice {
             ext: "mp4".into(),

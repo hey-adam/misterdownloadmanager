@@ -302,6 +302,7 @@ impl Master {
             direct: false,
             needs_js_runtime: false,
             page_titled: false,
+            like_count: None,
         })
     }
 }
@@ -936,6 +937,7 @@ mod tests {
                 Video {
                     language: None,
                     page_titled: false,
+                    like_count: None,
                     ..theirs.clone()
                 },
                 "{case}"
@@ -1490,6 +1492,7 @@ mod tests {
             Video {
                 language: None,
                 page_titled: false,
+                like_count: None,
                 ..theirs
             }
         );

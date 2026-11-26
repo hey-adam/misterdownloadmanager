@@ -31,6 +31,8 @@ pub struct Video {
     /// the page's own, the frame's for a player embedded in another site's page (#1351), not one
     /// a site's reader knows the video by.
     pub page_titled: bool,
+    /// The video's like count, when the extractor provides it (yt-dlp `like_count`).
+    pub like_count: Option<u64>,
 }
 
 impl Video {
@@ -136,6 +138,9 @@ struct RawVideo {
     #[serde(default)]
     direct: Option<bool>,
     extractor_key: Option<String>,
+    /// Likes reported by the site (not views or favorites).
+    #[serde(default)]
+    like_count: Option<u64>,
 }
 
 /// One file of a subtitle language (its formats: srt, vtt, json3…); only the name is read.
@@ -385,6 +390,7 @@ pub fn parse(json: &[u8]) -> Option<Video> {
         direct: raw.direct == Some(true),
         needs_js_runtime: false,
         page_titled: raw.extractor_key.as_deref().is_some_and(page_reader),
+        like_count: raw.like_count,
     })
 }
 
@@ -1297,6 +1303,25 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn yt_dlp_like_count_is_kept_when_present_and_optional_when_absent() {
+        let with_likes = br#"{
+            "title": "A Douyin clip",
+            "like_count": 12580,
+            "extractor_key": "Douyin",
+            "formats": [{"format_id": "1", "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a"}]
+        }"#;
+        let video = parse(with_likes).expect("video with likes");
+        assert_eq!(video.like_count, Some(12_580));
+
+        let without_likes = br#"{
+            "title": "A clip",
+            "formats": [{"format_id": "1", "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a"}]
+        }"#;
+        let video = parse(without_likes).expect("video without likes");
+        assert_eq!(video.like_count, None);
+    }
+
     const PORTRAIT: &str = include_str!("../tests/fixtures/youtube-4k60-portrait.json");
     const HDR: &str = include_str!("../tests/fixtures/youtube-4k60-hdr.json");
 
@@ -1627,6 +1652,7 @@ mod tests {
             direct: false,
             needs_js_runtime: false,
             page_titled: false,
+            like_count: None,
         };
         let labels: Vec<String> = choices(&v, true)
             .into_iter()

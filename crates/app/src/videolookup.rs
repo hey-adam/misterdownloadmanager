@@ -503,7 +503,12 @@ pub fn video_add(
     let page = url::Url::parse(&p.address)
         .ok()
         .filter(|u| matches!(u.scheme(), "http" | "https"))?;
-    let name = crate::videodlg::file_name(title_of(&p.video, &p.address, &p.context), &p.choice);
+    let name = crate::videodlg::file_name_for_page(
+        title_of(&p.video, &p.address, &p.context),
+        &p.choice,
+        &p.address,
+        p.video.like_count,
+    );
     let (category, folder) = match music {
         Some(m) if mdm_tools::resolve::is_audio(&p.choice) => (crate::model::Category::Music, m),
         _ => (crate::model::Category::Video, folder),
