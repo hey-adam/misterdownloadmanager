@@ -1632,9 +1632,42 @@ button:focus-visible { outline: none; }
     const page = c.d.url === null && !c.d.blob && c.d.page ? pageStream() : "";
     if (c.d.url === null && !c.d.blob && !page) return null;
     const og = location.href === landedAt ? document.querySelector('meta[property="og:title"]')?.content : "";
+    const pageTitle = (og || document.title || "").trim();
+    // Douyin exposes the like count in its structured page data. Read only the current
+    // page's embedded data; if it is absent, keep the ordinary title unchanged.
+    const douyinLikes = (() => {
+      if (!/(^|\\.)douyin\\.com$/i.test(location.hostname)) return null;
+      const fromText = (value) => {
+        const match = /["']digg_count["']\\s*:\\s*["']?(\\d+)/.exec(value);
+        return match ? Number(match[1]) : null;
+      };
+      let count = null;
+      for (const script of document.scripts) {
+        if (!script.textContent || !script.textContent.includes("digg_count")) continue;
+        count = fromText(script.textContent);
+        if (Number.isSafeInteger(count) && count >= 0) break;
+        count = null;
+      }
+      if (count === null) {
+        const node = document.querySelector('[data-e2e="like-count"], [data-e2e="video-like-count"]');
+        const text = node?.getAttribute("aria-label") || node?.textContent || "";
+        const match = /([\\d,.]+)\\s*([万亿]?)\\s*(?:赞|喜欢)?/.exec(text.replace(/,/g, ""));
+        if (match) {
+          const n = Number(match[1]);
+          count = match[2] === "亿" ? Math.round(n * 100000000) : match[2] === "万" ? Math.round(n * 10000) : n;
+        }
+      }
+      return Number.isSafeInteger(count) && count >= 0 ? count : null;
+    })();
+    const compactLikes = (count) => {
+      if (count < 10000) return String(count);
+      const tenths = Math.floor(count / 1000 + (count % 1000 >= 500 ? 1 : 0));
+      return tenths % 10 === 0 ? `${tenths / 10}万` : `${Math.floor(tenths / 10)}.${tenths % 10}万`;
+    };
+    const namedTitle = douyinLikes === null ? pageTitle : `${compactLikes(douyinLikes)}_${pageTitle}`;
     const asked = {
       src: c.d.src || page,
-      title: (og || document.title || "").trim(),
+      title: namedTitle,
       url: c.d.url,
       at: c.d.at,
     };
